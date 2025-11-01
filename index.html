@@ -1,0 +1,595 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
+  <title>3D Car Racer — Custom Colors & Modern UI</title>
+  <style>
+    /* Global Styles */
+    html,body{height:100%;margin:0;font-family:Inter,Roboto,Arial,sans-serif;background:#111;color:#fff;}
+    #game-wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;}
+    canvas{display:block}
+
+    /* 🎨 MODERN HUD STYLING */
+    .hud{
+        position: fixed;
+        left: 12px;
+        top: 12px;
+        background: rgba(255, 255, 255, 0.9); /* Lighter background */
+        color: #1a202c; /* Dark text */
+        backdrop-filter: blur(8px);
+        padding: 12px 16px;
+        border-radius: 16px; /* More rounded, modern look */
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2); 
+        font-size: 16px; 
+        display: flex; 
+        flex-direction: column; 
+        gap: 6px; 
+        border: none;
+    }
+    .hud .score{
+        font-weight: 900;
+        font-size: 24px; /* Larger score */
+        color: #06b6d4; /* Accent color */
+        display: inline-block;
+    }
+    .coin-score-row {
+        font-size: 14px;
+        font-weight: 700;
+        color: #4a5568;
+    }
+    .small {
+        font-size: 14px;
+        color: #4a5568; /* Darker text for detail */
+    }
+
+    /* Controls & Overlay */
+    .controls{position:fixed;right:12px;bottom:12px;display:flex;gap:8px}
+    .btn{width:64px;height:64px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,0.09);border:1px solid rgba(255,255,255,0.06);font-weight:700;font-size:18px;user-select:none}
+    .btn:active{transform:scale(0.96)}
+    .overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg,rgba(0,0,0,0.55),rgba(0,0,0,0.85));backdrop-filter:blur(6px)}
+    .panel{background:#0f1720;padding:20px;border-radius:12px;border:1px solid rgba(255,255,255,0.06);text-align:center;max-width:92vw}
+    .panel h1{margin:0 0 10px}
+    .action{margin-top:14px;padding:10px 16px;border-radius:10px;background:#06b6d4;color:#052028;border:none;font-weight:700;cursor:pointer;}
+    /* Pause button specific style */
+    #pauseBtn {
+        background: #e91e63;
+        color: white;
+        padding: 6px 10px;
+        margin-top: 4px;
+        border-radius: 8px;
+    }
+
+    /* Color Palette Styling */
+    .color-palette-container {
+        display: flex;
+        flex-wrap: wrap; 
+        gap: 8px;
+        justify-content: center;
+        margin-top: 10px;
+    }
+    .color-swatch {
+        width: 30px;
+        height: 30px;
+        border-radius: 50%; 
+        cursor: pointer;
+        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+        border: 3px solid transparent;
+        transition: transform 0.1s, border-color 0.1s;
+    }
+    .color-swatch.selected {
+        border-color: #fff; 
+        transform: scale(1.1);
+    }
+    .color-swatch:active {
+        transform: scale(0.9);
+    }
+  </style>
+</head>
+<body>
+  <div id="game-wrap"></div>
+  <div class="hud">
+    <div>Distance: <span id="distance-score" class="score">0</span> m</div>
+    <div class="coin-score-row">💰 Coins: <span id="coin-score">0</span> | High Score: <span id="high-score">0</span></div>
+    <div class="small">Speed: <span id="speed">40</span> km/h</div>
+    <button class="action" id="pauseBtn" style="background: #e91e63; color: white; padding: 6px 10px; margin-top: 4px;">Pause (P)</button>
+  </div>
+  <div class="controls" id="controls">
+    <div class="btn" id="left">◀</div>
+    <div class="btn" id="right">▶</div>
+  </div>
+  
+  <div id="overlay" class="overlay" style="display:flex"> 
+    <div class="panel">
+      <h1 id="overlay-title">3D Car Racer</h1>
+      
+      <div style="margin: 15px 0 10px; text-align: center;">
+        <div class="small" style="margin-bottom: 8px;">Choose Car Color:</div>
+        <div id="color-palette" class="color-palette-container">
+          </div>
+      </div>
+      
+      <div class="small" id="final-distance-row" style="display: none;">Distance traveled: <span id="final-distance-score">0</span> m</div>
+      <div class="coin-score-row" id="final-coins-row" style="display: none;">💰 Coins Collected: <span id="final-coins">0</span></div>
+      <button class="action" id="restartBtn">Start Game</button>
+    </div>
+  </div>
+  
+  <script src="https://unpkg.com/three@0.154.0/build/three.min.js"></script>
+  <script>
+  (function(){
+    const container=document.getElementById('game-wrap');
+    const distanceScoreEl=document.getElementById('distance-score'); 
+    const coinScoreEl=document.getElementById('coin-score');
+    const highScoreEl=document.getElementById('high-score');
+    const speedEl=document.getElementById('speed');
+    const overlay=document.getElementById('overlay');
+    const finalDistanceScoreEl=document.getElementById('final-distance-score');
+    const finalCoinsEl=document.getElementById('final-coins');
+    const overlayTitleEl=document.getElementById('overlay-title');
+    const restartBtn=document.getElementById('restartBtn');
+    const finalDistanceRow = document.getElementById('final-distance-row');
+    const finalCoinsRow = document.getElementById('final-coins-row');
+    const colorPaletteEl = document.getElementById('color-palette');
+    const pauseBtn = document.getElementById('pauseBtn'); // ✅ NEW
+
+    // --- COLOR & GAME STATE SETUP ---
+    const CAR_COLORS = [
+        '#E91E63', // Pink
+        '#4CAF50', // Green
+        '#2196F3', // Blue
+        '#FF9800', // Orange
+        '#673AB7', // Deep Purple
+        '#00BCD4', // Cyan
+        '#F44336'  // Red
+    ];
+    let selectedCarColor = CAR_COLORS[0]; 
+
+    const BUILDING_COLORS = [0x546E7A, 0x455A64, 0x78909C, 0x90A4AE, 0x37474F];
+
+    // ✅ NEW STATE VARIABLES
+    let isPaused = false; 
+    let braking = false; 
+    
+    let spawnTimer=0, distanceScore=0, coinsCollected=0, speedKmph=40, speed=0.12, running=false; 
+    let highScore = parseInt(localStorage.getItem('carRacerHighScore') || 0); 
+    highScoreEl.textContent = highScore;
+    
+    // --- AUDIO SETUP (Local paths) ---
+    const engineSound = new Audio('car-engine-noise-321224.mp3'); 
+    engineSound.loop = true;
+    engineSound.volume = 0.4; 
+
+    const coinSound = new Audio('coin-recieved-230517.mp3'); 
+    coinSound.volume = 0.6; 
+    
+    // --- THREE.JS INITIALIZATION ---
+    const scene=new THREE.Scene();
+    scene.fog=new THREE.FogExp2(0x0b1220,0.02);
+    const camera=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,0.1,1000);
+    camera.position.set(0,5,12);
+    const renderer=new THREE.WebGLRenderer({antialias:true});
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+    renderer.setSize(innerWidth,innerHeight);
+    container.appendChild(renderer.domElement);
+    window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+
+    const hemi=new THREE.HemisphereLight(0xffffff,0x444444,0.9);scene.add(hemi);
+    const dir=new THREE.DirectionalLight(0xffffff,0.6);dir.position.set(-5,10,5);scene.add(dir);
+
+    // --- WORLD GEOMETRY ---
+    const roadWidth=6;
+    const roadGeo=new THREE.PlaneGeometry(roadWidth,200);
+    const roadMat=new THREE.MeshStandardMaterial({color:0x22272b});
+    const road=new THREE.Mesh(roadGeo,roadMat);
+    road.rotation.x=-Math.PI/2;road.position.y=0;road.position.z=-80;scene.add(road);
+
+    const markGeo=new THREE.BoxGeometry(0.12,0.02,4);
+    const markMat=new THREE.MeshStandardMaterial({color:0xf1f5f9});
+    const marks=new THREE.Group();for(let i=0;i<40;i++){const m=new THREE.Mesh(markGeo,markMat);m.position.set(0,0.02,-i*5-2);marks.add(m);}scene.add(marks);
+
+    const sideGeo=new THREE.PlaneGeometry(60,200);
+    const sideMat=new THREE.MeshStandardMaterial({color:0x103020});
+    const leftSide=new THREE.Mesh(sideGeo,sideMat);leftSide.rotation.x=-Math.PI/2;leftSide.position.set(-roadWidth/2-30,0,-80);scene.add(leftSide);
+    const rightSide=leftSide.clone();rightSide.position.x=roadWidth/2+30;scene.add(rightSide);
+
+    // --- STREET LIGHTS WITH POINT LIGHTS ---
+    const lightMat=new THREE.MeshStandardMaterial({color:0xaaaaaa,metalness:0.4,roughness:0.5});
+    const bulbMat=new THREE.MeshStandardMaterial({color:0xfff4cc,emissive:0xfff4cc,emissiveIntensity:3}); 
+    for(let i=0;i<20;i++){
+      const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.1,0.1,5,8),lightMat);
+      const bulb=new THREE.Mesh(new THREE.SphereGeometry(0.2,12,12),bulbMat);
+      const side=i%2===0?-roadWidth/2-2:roadWidth/2+2;
+      
+      pole.position.set(side,2.5,-i*10);
+      bulb.position.set(side,5.2,-i*10);
+      scene.add(pole);scene.add(bulb);
+      
+      const streetLight = new THREE.PointLight(0xfff4cc, 15, 25); 
+      streetLight.position.set(side, 5.2, -i * 10);
+      scene.add(streetLight);
+    }
+
+    // --- COLORED BUILDINGS ---
+    const buildings=new THREE.Group();
+    for(let i=0;i<30;i++){
+      const w=THREE.MathUtils.randFloat(2,6);
+      const h=THREE.MathUtils.randFloat(4,12);
+      const d=THREE.MathUtils.randFloat(2,4);
+      
+      const randomColor = BUILDING_COLORS[Math.floor(Math.random() * BUILDING_COLORS.length)];
+      const buildingMat=new THREE.MeshStandardMaterial({
+        color: randomColor, 
+        metalness:0.2,
+        roughness:0.8
+      });
+
+      const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),buildingMat);
+      b.position.set((i%2===0?-1:1)*(roadWidth/2+THREE.MathUtils.randFloat(8,20)),h/2,-i*10);
+      buildings.add(b);
+    }
+    scene.add(buildings);
+
+    // --- CAR SETUP & CUSTOM COLOR LOGIC ---
+    const car=new THREE.Group();
+    
+    // Shader code for the car's gradient effect
+    const vertexShader = `
+      varying vec3 vPosition;
+      void main() {
+        vPosition = position;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `;
+    
+    const fragmentShader = `
+      uniform vec3 colorA;
+      uniform vec3 colorB;
+      varying vec3 vPosition;
+      void main() {
+        float mixRatio = (vPosition.y + 0.5) / 1.5; 
+        gl_FragColor = vec4(mix(colorA, colorB, mixRatio), 1.0);
+      }
+    `;
+    
+    function createCarMaterial(hexColor) {
+        const baseColor = new THREE.Color(hexColor);
+        const darkColor = baseColor.clone().multiplyScalar(0.6); 
+
+        return new THREE.ShaderMaterial({
+            uniforms: {
+                colorA: { value: darkColor }, 
+                colorB: { value: baseColor } 
+            },
+            vertexShader: vertexShader,
+            fragmentShader: fragmentShader,
+        });
+    }
+
+    let carMaterial = createCarMaterial(selectedCarColor); 
+    
+    function buildCar(material) {
+        while (car.children.length > 0) {
+            car.remove(car.children[0]);
+        }
+        
+        // ✅ UPDATED: Aqua Window Material (Aqua Glass Effect)
+        const windowMaterial = new THREE.MeshStandardMaterial({ 
+            color: 0x4dd0e1, // Aqua color (Light Cyan)
+            metalness: 0.1, 
+            roughness: 0.2,
+            transparent: true,
+            opacity: 0.8
+        });
+
+        const body=new THREE.Mesh(new THREE.BoxGeometry(1.4,0.6,2.8),material);
+        body.position.y=0.6;
+        car.add(body);
+        
+        const cabinGeo = new THREE.CylinderGeometry(0.1, 0.7, 0.6, 4, 1, false);
+        const cabin = new THREE.Mesh(cabinGeo, windowMaterial);
+        cabin.scale.set(1.5, 1, 1.5);
+        cabin.rotation.y = Math.PI / 4; 
+        cabin.position.set(0, 1.2, 0);
+        car.add(cabin);
+        
+        const nose = new THREE.Mesh(new THREE.SphereGeometry(0.7, 12, 12), material);
+        nose.scale.z = 1.2;
+        nose.position.set(0, 0.7, 1.2);
+        car.add(nose);
+        
+        const wheelGeo=new THREE.CylinderGeometry(0.26,0.26,0.5,12);
+        const wheelMat=new THREE.MeshStandardMaterial({color:0x111111});
+        for(let i=-1;i<=1;i+=2){for(let j=-1;j<=1;j+=2){const w=new THREE.Mesh(wheelGeo,wheelMat);w.rotation.z=Math.PI/2;w.position.set(i*0.8,0.3,j*0.8);car.add(w);}}
+        
+        car.position.set(0,0.5,2); 
+        scene.add(car);
+    }
+    
+    buildCar(carMaterial);
+    
+    // --- COIN & OBSTACLE SETUP ---
+    const coinGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.05, 16);
+    const coinMat = new THREE.MeshStandardMaterial({
+        color: 0xffd700, 
+        emissive: 0xffd700, 
+        emissiveIntensity: 1.5,
+        metalness: 0.8,
+        roughness: 0.2
+    });
+    const activeCoins = [];
+    let coinSpawnTimer = 0;
+    const coinSpawnInterval = 1.0; 
+
+    function spawnCoin(){
+        const mesh = new THREE.Mesh(coinGeo, coinMat.clone());
+        const laneIndex = Math.floor(Math.random() * 3);
+        mesh.position.set(lanes[laneIndex], 0.35, -120); 
+        mesh.rotation.x = Math.PI / 2; 
+        scene.add(mesh);
+        activeCoins.push(mesh);
+    }
+
+    const lanes=[-2.2,0,2.2];let currentLane=1;const obstacles=[];
+    const obstacleGeo=new THREE.BoxGeometry(1.4,1.4,1.4);
+    const obstacleMat=new THREE.MeshStandardMaterial({color:0x556b2f});
+
+    function spawnObstacle(){const mesh=new THREE.Mesh(obstacleGeo,obstacleMat.clone());const laneIndex=Math.floor(Math.random()*3);mesh.position.set(lanes[laneIndex],0.7,-120);scene.add(mesh);obstacles.push(mesh);}
+    function collides(a,b){a.updateMatrixWorld();b.updateMatrixWorld();const boxA=new THREE.Box3().setFromObject(a);const boxB=new THREE.Box3().setFromObject(b);return boxA.intersectsBox(boxB);}
+
+    let targetX=lanes[currentLane];
+    function moveLeft(){if(currentLane>0){currentLane--;targetX=lanes[currentLane];}}
+    function moveRight(){if(currentLane<2){currentLane++;targetX=lanes[currentLane];}}
+
+    // --- PAUSE LOGIC ---
+    function togglePause() {
+        if (!running) return; 
+        
+        isPaused = !isPaused;
+        
+        if (isPaused) {
+            engineSound.pause();
+            overlayTitleEl.textContent = 'Game Paused';
+            finalDistanceRow.style.display = 'none';
+            finalCoinsRow.style.display = 'none';
+            colorPaletteEl.parentNode.style.display = 'none'; 
+            restartBtn.textContent = 'Resume';
+            overlay.style.display = 'flex';
+        } else {
+            engineSound.play().catch(e => {});
+            overlay.style.display = 'none';
+        }
+    }
+
+    // --- INPUT HANDLERS (UPDATED for Pause/Brake) ---
+    pauseBtn.addEventListener('click', togglePause);
+    
+    window.addEventListener('keydown',e=>{
+        if(e.key==='ArrowLeft'||e.key==='a')moveLeft();
+        if(e.key==='ArrowRight'||e.key==='d')moveRight();
+        
+        // Pause/Resume on 'P'
+        if ((e.key === 'p' || e.key === 'P') && running) togglePause();
+        
+        // ✅ Braking on 'S' or 'ArrowDown'
+        if ((e.key === 'ArrowDown' || e.key === 's') && running && !isPaused) {
+            braking = true;
+        }
+        
+        // Start game on 'Space'
+        if(e.key===' '&&!running && !isPaused) restart();
+    });
+    
+    window.addEventListener('keyup',e=>{
+        // ✅ Stop braking on release of 'S' or 'ArrowDown'
+        if (e.key === 'ArrowDown' || e.key === 's') {
+            braking = false;
+        }
+    });
+
+    document.getElementById('left').addEventListener('touchstart',e=>{e.preventDefault();moveLeft();});
+    document.getElementById('right').addEventListener('touchstart',e=>{e.preventDefault();moveRight();});
+    document.getElementById('left').addEventListener('mousedown',moveLeft);
+    document.getElementById('right').addEventListener('mousedown',moveRight);
+
+    let touchStartX=null;
+    window.addEventListener('touchstart',e=>{touchStartX=e.touches[0].clientX;});
+    window.addEventListener('touchend',e=>{if(touchStartX===null)return;const dx=e.changedTouches[0].clientX-touchStartX;if(Math.abs(dx)>40){if(dx<0)moveLeft();else moveRight();}touchStartX=null;});
+
+    // --- GAME LOOP ---
+    let last=performance.now();
+    function animate(now){
+      const dt=Math.min(0.05,(now-last)/1000);last=now;
+      
+      // ✅ Game logic runs only if running AND NOT paused
+      if(running && !isPaused){
+        // Obstacle & Coin Spawning
+        spawnTimer+=dt;if(spawnTimer>Math.max(0.6,1.6-distanceScore/150)){spawnTimer=0;spawnObstacle();}
+        
+        coinSpawnTimer+=dt;
+        if(coinSpawnTimer > coinSpawnInterval) {
+            coinSpawnTimer = 0;
+            if (Math.random() < 0.7) { 
+                spawnCoin();
+            }
+        }
+
+        // ✅ UPDATED: Speed and Braking Logic
+        if (braking) {
+            // Rapidly decrease speed while braking (250 kmph/sec deceleration)
+            speedKmph = Math.max(0, speedKmph - dt * 250); 
+            // Minimum speed for smooth continuous movement should be around 5 kmph
+            if (speedKmph < 5) speedKmph = 5; 
+        } else {
+            // Normal acceleration
+            speedKmph = Math.min(200, speedKmph + dt * 0.6 + distanceScore * 0.0008);
+        }
+        
+        speed = 0.12 + (speedKmph - 40) / 2000;
+        
+        // Update engine sound pitch based on speed
+        const minSpeed = 5;
+        const maxSpeed = 200;
+        const minPitch = 0.5;
+        const maxPitch = 1.5;
+        const speedRatio = (speedKmph - minSpeed) / (maxSpeed - minSpeed);
+        if (engineSound.playbackRate) { 
+            engineSound.playbackRate = minPitch + (maxPitch - minPitch) * speedRatio;
+        }
+        
+        // World Movement & Collision
+        marks.children.forEach(m=>{m.position.z+=speed*120*dt;if(m.position.z>20)m.position.z-=200;});
+        buildings.children.forEach(b=>{b.position.z+=speed*300*dt;if(b.position.z>20)b.position.z-=300;});
+        
+        for(let i=obstacles.length-1;i>=0;i--){
+            const ob=obstacles[i];
+            ob.position.z+=speed*300*dt;
+            if(ob.position.z>12){
+                scene.remove(ob);
+                obstacles.splice(i,1);
+                distanceScore+=5;
+                distanceScoreEl.textContent=Math.floor(distanceScore);
+            }
+            if(collides(car,ob))gameOver();
+        }
+        
+        for(let i=activeCoins.length-1;i>=0;i--){
+            const coin = activeCoins[i];
+            coin.rotation.z += 0.05; 
+            coin.position.z += speed*300*dt;
+
+            if(collides(car, coin)){
+                scene.remove(coin);
+                activeCoins.splice(i,1);
+                coinsCollected++;
+                coinScoreEl.textContent = coinsCollected; 
+
+                coinSound.currentTime = 0; 
+                coinSound.play().catch(e => {}); 
+            }
+            
+            else if(coin.position.z > 12){
+                scene.remove(coin);
+                activeCoins.splice(i,1);
+            }
+        }
+
+        car.position.x+=(targetX-car.position.x)*Math.min(1,8*dt);car.rotation.y=(targetX-car.position.x)*0.3;camera.position.x+=(car.position.x-camera.position.x)*0.06;speedEl.textContent=Math.round(speedKmph);
+      }
+      renderer.render(scene,camera);
+      requestAnimationFrame(animate);
+    }
+    requestAnimationFrame(animate);
+
+    function gameOver(){
+        running=false;
+        isPaused=false; // Reset pause state
+        
+        engineSound.pause();
+        engineSound.currentTime = 0;
+        
+        overlay.style.display='flex';
+        
+        // Show Color Palette and Score rows
+        colorPaletteEl.parentNode.style.display = 'block'; 
+        finalDistanceRow.style.display = 'block';
+        finalCoinsRow.style.display = 'block';
+
+        finalDistanceScoreEl.textContent=Math.floor(distanceScore);
+        finalCoinsEl.textContent = coinsCollected;
+        restartBtn.textContent = 'Restart';
+
+        if (coinsCollected > highScore) {
+            highScore = coinsCollected;
+            localStorage.setItem('carRacerHighScore', highScore);
+            highScoreEl.textContent = highScore;
+            overlayTitleEl.textContent = 'NEW COIN HIGH SCORE! 🏆';
+        } else {
+            overlayTitleEl.textContent = 'Game Over';
+        }
+    }
+    
+    function restart(){
+        // Check if the current state is PAUSED and user clicks "Resume"
+        if (running && isPaused) {
+            isPaused = false;
+            engineSound.play().catch(e => {});
+            overlay.style.display = 'none';
+            return;
+        }
+
+        // --- FULL RESTART LOGIC ---
+        isPaused = false; 
+        braking = false; // Reset braking state
+        
+        carMaterial = createCarMaterial(selectedCarColor);
+        buildCar(carMaterial); 
+        
+        colorPaletteEl.parentNode.style.display = 'none';
+
+        const playPromise = engineSound.play();
+        if (playPromise !== undefined) {
+            playPromise.then(_ => {}).catch(error => {
+                console.warn("Engine sound failed to play:", error);
+            });
+        }
+
+        obstacles.forEach(o=>scene.remove(o));
+        obstacles.length=0;
+        activeCoins.forEach(c=>scene.remove(c)); 
+        activeCoins.length=0;
+
+        distanceScore=0; 
+        distanceScoreEl.textContent=0;
+        
+        coinsCollected=0; 
+        coinScoreEl.textContent=0;
+
+        speedKmph=40;
+        running=true;
+        overlay.style.display='none';
+        currentLane=1;
+        targetX=lanes[currentLane];
+        car.position.set(0,0.5,2); 
+        camera.position.set(0,5,12);
+    }
+    restartBtn.addEventListener('click',restart);
+    function adaptControls(){if(innerWidth>700)document.getElementById('controls').style.display='none';else document.getElementById('controls').style.display='flex';}
+    adaptControls();window.addEventListener('resize',adaptControls);
+    for(let i=0;i<4;i++)spawnObstacle();
+
+    // --- INITIALIZATION & COLOR PALETTE GENERATION ---
+    (function setupInitialScreen() {
+        CAR_COLORS.forEach(color => {
+            const swatch = document.createElement('div');
+            swatch.className = 'color-swatch';
+            swatch.style.backgroundColor = color;
+            swatch.dataset.color = color;
+            
+            if (color === selectedCarColor) {
+                swatch.classList.add('selected');
+            }
+
+            swatch.addEventListener('click', (e) => {
+                document.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('selected'));
+                e.target.classList.add('selected');
+                
+                selectedCarColor = e.target.dataset.color;
+                carMaterial = createCarMaterial(selectedCarColor);
+                buildCar(carMaterial);
+            });
+            colorPaletteEl.appendChild(swatch);
+        });
+        
+        overlayTitleEl.textContent = '3D Car Racer';
+        restartBtn.textContent = 'Start Game';
+        finalDistanceRow.style.display = 'none';
+        finalCoinsRow.style.display = 'none';
+        overlay.style.display='flex'; 
+        running = false; 
+    })();
+
+  })();
+  </script>
+</body>
+</html>
